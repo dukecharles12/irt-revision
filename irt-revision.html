@@ -164,6 +164,29 @@ table.tbl.mini{min-width:0;max-width:460px}
 .hist div{display:flex;justify-content:space-between;gap:10px}
 
 /* cash page */
+.srch{margin:4px 0 14px;position:relative}
+.srch-row{position:relative}
+.srch-ico{position:absolute;left:12px;top:50%;transform:translateY(-52%);color:var(--muted);font-size:19px;pointer-events:none}
+.srch input{width:100%;box-sizing:border-box;font:inherit;font-size:16px;padding:10px 12px 10px 36px;border:1px solid var(--line);border-radius:999px;background:var(--surface);color:var(--ink)}
+.srch input:focus{outline:2px solid var(--accent);outline-offset:1px;border-color:transparent}
+.srch-panel{margin-top:8px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:10px;display:grid;gap:4px}
+.srch-scope{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:13px}
+.srch-scope .srch-close{margin-left:auto}
+.srch-grp{display:grid;gap:4px;padding-top:6px;border-top:1px solid var(--line);margin-top:4px}
+.srch-grp>.btn{justify-self:start}
+.srch-gh{font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
+.srch-hit{display:grid;gap:3px;text-align:left;width:100%;font:inherit;color:inherit;background:none;border:0;border-radius:8px;padding:8px;cursor:default}
+button.srch-hit{cursor:pointer}
+button.srch-hit:hover,button.srch-hit:focus-visible{background:var(--surface-2)}
+.srch-hit b{font-weight:600;font-size:15px}
+.srch-hit span{font-size:14px;color:var(--muted)}
+.srch-hit small{font-size:12px}
+.srch-hit .go{color:var(--accent)}
+.srch mark,mark.hit{background:var(--trap-bg);color:var(--trap-ink);border-radius:3px;padding:0 1px;box-shadow:0 0 0 1px var(--trap-line)}
+mark.hit.cur{background:var(--accent);color:var(--accent-ink);box-shadow:none}
+.hitbar{position:fixed;bottom:calc(14px + env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%);width:min(560px,calc(100% - 32px));box-sizing:border-box;z-index:30;display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;background:var(--surface);border:1px solid var(--accent);border-radius:var(--r);padding:8px 10px;font-size:14px;box-shadow:0 4px 14px rgba(0,0,0,.12)}
+.hitbar[hidden]{display:none}
+@media(max-width:420px){.srch-scope>span.muted{display:none}}
 .pagehead{padding-block:28px 6px;display:grid;gap:8px}
 .tabs{display:flex;gap:4px;overflow-x:auto;border-bottom:1px solid var(--line);margin-block:18px 20px;scrollbar-width:none}
 .tabs button{background:none;border:0;border-bottom:2px solid transparent;padding:10px 12px;cursor:pointer;color:var(--muted);font-weight:500;white-space:nowrap}
@@ -3328,7 +3351,7 @@ function route(){
 function goSection(key){ const s=SEC[key]; if(location.hash!=="#"+s.hash){ location.hash="#"+s.hash; return true } CUR=s; return false }
 function render(){ const page=route(); route._last=page; view().innerHTML = page==="home" ? homeHTML() : page==="chapter" ? chapterHTML() : page==="exam" ? examHTML() : sectionHTML(); afterRender() }
 let PENDING_TOPIC=null;
-window.addEventListener("hashchange",()=>{OPEN_TOPIC=PENDING_TOPIC; PENDING_TOPIC=null; render(); toTop()});
+window.addEventListener("hashchange",()=>{SRCH.open=false; OPEN_TOPIC=PENDING_TOPIC; PENDING_TOPIC=null; render(); toTop()});
 
 /* ============================================================
    HOME
@@ -3543,6 +3566,7 @@ function sectionHTML(){
     <h1>${esc(CUR.title)}</h1>
     <nav class="sibs" aria-label="Sections in this chapter">${sibsHTML(CH[CUR.ch],CUR)}</nav>
   </section>
+  ${srchBoxHTML()}
   <div class="tabs" role="tablist">${tabs.map(([k,l])=>`<button role="tab" aria-selected="${TAB===k}" data-act="tab" data-tab="${k}">${l}</button>`).join("")}</div>
   ${body}`;
 }
@@ -3553,11 +3577,12 @@ function topicsHTML(){
     const qs=allQuestions().filter(q=>q.topic===t.id).length;
     return `<div class="topic-open">
       <button class="back" data-act="closetopic">← All topics</button>
+      <div id="hitbar" class="hitbar" hidden></div>
       <div class="row" style="justify-content:space-between">
         <div style="display:grid;gap:4px"><span class="num" style="color:var(--accent)">${t.id}</span><h2>${esc(t.title)}</h2></div>
         <div class="row">${accChip(s)}</div>
       </div>
-      <div class="panel notes">${t.html}
+      <div class="panel notes hl-zone">${t.html}
         ${t.traps.length?`<div class="trap"><b class="lab">Exam traps</b><ul>${t.traps.map(x=>`<li>${x}</li>`).join("")}</ul></div>`:""}
       </div>
       <div class="row">
@@ -3572,6 +3597,105 @@ function topicsHTML(){
     <h3>${esc(t.title)}</h3><p class="muted" style="font-size:14px">${esc(t.blurb)}</p>
     <div class="meta">${accChip(s)}${t.traps.length?`<span class="chip mid">${t.traps.length} exam trap${t.traps.length>1?"s":""}</span>`:""}</div>
   </button>`}).join("")}</div>`;
+}
+
+/* ---------- search (section pages) ---------- */
+let SRCH = {q:"", scope:lsGet("irt.srch.scope")||"sec", open:false, more:{}};
+let HILITE = null, HIT_I = 0, SINDEX = null;
+const stripHTML = h => { const d=document.createElement("div"); d.innerHTML=String(h||"").replace(/<(br|\/p|\/li|\/h\d|\/td|\/th|\/div)[^>]*>/gi,"$& "); return d.textContent.replace(/\s+/g," ").trim() };
+const reEsc = s => s.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
+function srchIndex(){
+  if(SINDEX) return SINDEX;
+  const out=[];
+  for(const t of TOPICS) out.push({kind:"topic",sec:t.sec,topic:t.id,title:t.title,text:stripHTML(t.html+" "+t.traps.join(" ")),blurb:t.blurb||""});
+  for(const c of CARDS) out.push({kind:"card",sec:c.sec,topic:c.topic,title:c.front,text:c.back});
+  for(const q of QUESTIONS) if(q.options) out.push({kind:"q",sec:q.sec,topic:q.topic,title:q.q,text:"Answer: "+q.options[q.a]+". "+stripHTML(q.why||"")});
+  for(const q of EXAM) if(q.options) out.push({kind:"q",sec:q.sec||secOfQ(q),topic:q.topic,title:q.q,text:"Answer: "+q.options[q.a]+". "+stripHTML(q.why||""),exam:true});
+  for(const f of FORMULAS) out.push({kind:"formula",sec:f.sec,topic:TOPIC_TITLE[f.topic]?f.topic:null,title:f.name,text:f.f+(f.note?" · "+f.note:"")});
+  for(const e of out){ e.lt=srchNorm(e.title); e.lx=srchNorm(e.text); e.lb=srchNorm(e.blurb||"") }
+  return SINDEX=out;
+}
+const srchNorm = s => String(s).toLowerCase().replace(/[‐-―\-]/g," ").replace(/[’']/g,"'");
+const SRCH_STOP = new Set("a an the of is are to in and or for on what how does do which why when".split(" "));
+const srchTerms = q => { const all=[...new Set(srchNorm(q).replace(/["“”?,;:!()]/g," ").split(/\s+/).filter(Boolean))]; const k=all.filter(w=>!SRCH_STOP.has(w)&&w.length>1); return k.length?k:all };
+function srchRun(q){
+  const terms=srchTerms(q); if(!terms.length) return [];
+  const inScope = SRCH.scope==="all" ? ()=>true : SRCH.scope==="ch" ? e=>SEC[e.sec]&&SEC[e.sec].ch===CUR.ch : e=>e.sec===CUR.key;
+  const whole=terms.join(" "), res=[];
+  for(const e of srchIndex()){
+    if(!inScope(e)) continue;
+    let hit=0, sc=0;
+    for(const w of terms){ const inT=e.lt.includes(w), inX=e.lx.includes(w)||e.lb.includes(w); if(!inT&&!inX) continue; hit++; sc+=inT?6:1; if(inX) sc+=Math.min(4,e.lx.split(w).length-1) }
+    if(!hit) continue;
+    if(terms.length>1&&(e.lt.includes(whole)||e.lx.includes(whole))) sc+=12;
+    if(e.sec===CUR.key) sc+=2;
+    res.push({e,sc,hit});
+  }
+  const full=res.filter(r=>r.hit===terms.length);
+  srchRun.partial = !full.length && terms.length>1;
+  const use = full.length ? full : terms.length>1 ? res.filter(r=>r.hit>=Math.ceil(terms.length/2)) : [];
+  return use.sort((a,b)=>b.hit-a.hit||b.sc-a.sc).map(r=>r.e);
+}
+function markTerms(s,terms){ const t=terms.map(w=>reEsc(esc(w))); return t.length ? esc(s).replace(new RegExp("("+t.join("|")+")","gi"),"<mark>$1</mark>") : esc(s) }
+function snippet(text,terms,len=170){
+  const lx=text.toLowerCase(); let p=-1; for(const w of terms){ const i=lx.indexOf(w); if(i>=0&&(p<0||i<p)) p=i }
+  if(p<0) return text.length>len?text.slice(0,len)+"…":text;
+  const a=Math.max(0,p-50), b=Math.min(text.length,a+len);
+  return (a?"…":"")+text.slice(a,b)+(b<text.length?"…":"");
+}
+function srchBoxHTML(){
+  return `<div class="srch" role="search">
+    <div class="srch-row"><span class="srch-ico" aria-hidden="true">⌕</span>
+      <input id="srch-q" type="search" enterkeyhint="search" placeholder="Search ${esc(CUR.nav)}: notes, traps, flashcards, questions" value="${esc(SRCH.q)}" autocomplete="off" aria-label="Search">
+    </div>
+    <div id="srch-res">${srchResHTML()}</div>
+  </div>`;
+}
+function srchResHTML(){
+  if(!SRCH.open||!SRCH.q.trim()) return "";
+  const terms=srchTerms(SRCH.q), res=srchRun(SRCH.q);
+  const sc=[["sec","This section"],["ch","Chapter "+CH[CUR.ch].num],["all","All chapters"]];
+  const scopes=`<div class="srch-scope"><span class="muted">Look in</span>${sc.map(([k,l])=>`<button class="btn small ${SRCH.scope===k?"primary":""}" data-act="srchscope" data-k="${k}">${l}</button>`).join("")}<button class="btn small srch-close" data-act="srchclose" aria-label="Close results">✕</button></div>`;
+  if(!res.length) return `<div class="srch-panel">${scopes}<p class="muted" style="margin:8px 2px 2px">No matches for “${esc(SRCH.q)}”${SRCH.scope!=="all"?". Try All chapters.":"."}</p></div>`;
+  const groups=[["topic","Topic notes",12],["card","Flashcards",5],["formula","Formulas",5],["q","Questions",6]];
+  const secLabel = e => e.sec!==CUR.key&&SEC[e.sec] ? `<span class="chip">Ch${CH[SEC[e.sec].ch].num} ${esc(SEC[e.sec].nav)}</span> ` : "";
+  const body=groups.map(([k,label,n])=>{
+    const g=res.filter(e=>e.kind===k); if(!g.length) return "";
+    const show=SRCH.more[k]?g:g.slice(0,n);
+    return `<div class="srch-grp"><div class="srch-gh">${label} <span class="num">${g.length}</span></div>${show.map(e=>{
+      const where = e.topic ? `${secLabel(e)}<span class="code">${tcode(e.topic)}</span> ${esc(TOPIC_TITLE[e.topic]||"")}` : secLabel(e);
+      const inner = `<b>${markTerms(k==="q"?snippet(e.title,terms,220):e.title,terms)}</b><span>${markTerms(snippet(e.text,terms,k==="q"?150:180),terms)}</span>`;
+      const meta = `<small class="muted">${where}${e.exam?" · exam-style":""}${e.topic?' · <span class="go">Open topic →</span>':""}</small>`;
+      return e.topic ? `<button class="srch-hit" data-act="srchgo" data-id="${e.topic}">${inner}${meta}</button>` : `<div class="srch-hit">${inner}${meta}</div>`;
+    }).join("")}${g.length>show.length?`<button class="btn small" data-act="srchmore" data-k="${k}">Show all ${g.length}</button>`:""}</div>`;
+  }).join("");
+  return `<div class="srch-panel">${scopes}<div class="muted" style="font-size:13px;margin:6px 2px">${srchRun.partial?`Nothing has every word, so these are the closest ${res.length} match${res.length>1?"es":""}`:`${res.length} match${res.length>1?"es":""}`}</div>${body}</div>`;
+}
+function srchRefresh(){ const r=document.getElementById("srch-res"); if(r) r.innerHTML=srchResHTML() }
+function srchGo(id){
+  HILITE=srchTerms(SRCH.q); HIT_I=0; SRCH.open=false; TAB="topics"; lsSet("irt.tab",TAB);
+  const t=TOPICS.find(x=>x.id===id);
+  if(location.hash!=="#"+SEC[t.sec].hash){ PENDING_TOPIC=id; location.hash="#"+SEC[t.sec].hash } else { OPEN_TOPIC=id; render(); toTop() }
+}
+function hiliteTopic(){
+  const bar=document.getElementById("hitbar"), box=document.querySelector(".topic-open .hl-zone");
+  if(!bar||!box||!HILITE||!HILITE.length) return;
+  const re=new RegExp("("+HILITE.map(reEsc).join("|")+")","gi");
+  const walk=document.createTreeWalker(box,NodeFilter.SHOW_TEXT), nodes=[];
+  while(walk.nextNode()){ const n=walk.currentNode; re.lastIndex=0; if(n.nodeValue.trim()&&re.test(n.nodeValue)) nodes.push(n) }
+  for(const n of nodes){ const f=document.createDocumentFragment(); n.nodeValue.split(re).forEach((part,i)=>{ if(i%2){ const m=document.createElement("mark"); m.className="hit"; m.textContent=part; f.appendChild(m) } else if(part) f.appendChild(document.createTextNode(part)) }); n.parentNode.replaceChild(f,n) }
+  const hits=box.querySelectorAll("mark.hit"), q=esc(HILITE.join(" "));
+  bar.innerHTML = hits.length
+    ? `<span>Match <b class="num" id="hit-n">1</b> of <b class="num">${hits.length}</b> for “${q}”</span><span class="row" style="gap:6px"><button class="btn small" data-act="hitstep" data-d="-1" aria-label="Previous match">▲</button><button class="btn small" data-act="hitstep" data-d="1" aria-label="Next match">▼</button><button class="btn small" data-act="hitclear" aria-label="Clear highlights">✕</button></span>`
+    : `<span>“${q}” is in this topic's flashcards, questions or formulas, not the notes text.</span><button class="btn small" data-act="hitclear" aria-label="Clear">✕</button>`;
+  bar.hidden=false;
+  if(hits.length) setTimeout(()=>hitShow(0),40);
+}
+function hitShow(i){
+  const hits=document.querySelectorAll(".topic-open mark.hit"); if(!hits.length) return;
+  HIT_I=(i+hits.length)%hits.length; hits.forEach((h,j)=>h.classList.toggle("cur",j===HIT_I));
+  hits[HIT_I].scrollIntoView({block:"center",behavior:"smooth"});
+  const n=document.getElementById("hit-n"); if(n) n.textContent=HIT_I+1;
 }
 
 /* ---------- flashcards ---------- */
@@ -4774,6 +4898,7 @@ function afterRender(){
   { const cur=document.querySelector('.sibs [aria-current="page"]'); if(cur){ const n=cur.parentElement; n.scrollLeft+=cur.getBoundingClientRect().left-n.getBoundingClientRect().left-n.clientWidth/2+cur.offsetWidth/2 } }
   calc();
   tkSync();
+  if(route._last==="section"&&OPEN_TOPIC&&TAB==="topics"&&HILITE) hiliteTopic(); else if(!OPEN_TOPIC) HILITE=null;
   const sel=document.getElementById("np-type"); if(sel) sel.onchange=()=>{newProblem(sel.value);render()};
   const f=document.getElementById("np-form"); if(f) f.onsubmit=e=>{e.preventDefault();checkNP(document.getElementById("np-ans").value)};
   document.querySelectorAll(".calcs input, .calcs select").forEach(i=>i.oninput=calc);
@@ -5079,10 +5204,15 @@ function tkInit(){
     else if(a==="clearsketch"){ TK.sketches[(TK.ctx||{}).key]=[]; tkRender() }
   });
   document.addEventListener("input",e=>{
-    if(e.target.id==="tk-search"){ TK.search=e.target.value; tkRender() }
+    if(e.target.id==="srch-q"){ SRCH.q=e.target.value; SRCH.open=true; SRCH.more={}; srchRefresh() }
+    else if(e.target.id==="tk-search"){ TK.search=e.target.value; tkRender() }
     else if(e.target.id==="tk-expr"){ TK.expr=e.target.value; let p=""; try{ p=TK.expr.trim()?"= "+fmtCalc(calcEval(TK.expr,TK.ans)):"" }catch(x){} document.getElementById("tk-prev").innerHTML=p?esc(p):"&nbsp;" }
     else if(e.target.id==="tk-work") tkSaveWork(e.target.value);
   });
+  document.addEventListener("focusin",e=>{ if(e.target.id==="srch-q"&&SRCH.q.trim()&&!SRCH.open){ SRCH.open=true; srchRefresh() } });
+  document.addEventListener("keydown",e=>{ if(e.target.id!=="srch-q") return;
+    if(e.key==="Enter"){ e.preventDefault(); const b=document.querySelector("#srch-res [data-act=srchgo]"); if(b){ e.target.blur(); srchGo(b.dataset.id) } }
+    else if(e.key==="Escape"){ SRCH.open=false; srchRefresh() } });
   document.addEventListener("keydown",e=>{ if(e.target.id==="tk-expr"&&e.key==="Enter"){ e.preventDefault(); tkCalcRun() } }, true);
 }
 tkInit();
@@ -5092,9 +5222,15 @@ document.addEventListener("click",e=>{
   const el=e.target.closest("[data-act]"); if(!el) return;
   const act=el.dataset.act, d=el.dataset;
   switch(act){
-    case "tab": TAB=d.tab; lsSet("irt.tab",TAB); OPEN_TOPIC=null; if(TAB==="quiz"&&QZ&&QZ.i>=QZ.items.length) QZ=null; render(); break;
-    case "opentopic": { e.preventDefault(); TAB="topics"; const t=TOPICS.find(x=>x.id===d.id); if(location.hash!=="#"+SEC[t.sec].hash){PENDING_TOPIC=d.id; location.hash="#"+SEC[t.sec].hash} else {OPEN_TOPIC=d.id; render(); toTop()} break }
-    case "closetopic": OPEN_TOPIC=null; render(); break;
+    case "srchgo": srchGo(d.id); break;
+    case "srchscope": SRCH.scope=d.k; lsSet("irt.srch.scope",d.k); SRCH.more={}; srchRefresh(); break;
+    case "srchmore": SRCH.more[d.k]=1; srchRefresh(); break;
+    case "srchclose": SRCH.open=false; srchRefresh(); break;
+    case "hitstep": hitShow(HIT_I+Number(d.d)); break;
+    case "hitclear": HILITE=null; document.querySelectorAll(".topic-open mark.hit").forEach(m=>m.replaceWith(m.textContent)); { const b=document.getElementById("hitbar"); if(b) b.hidden=true } break;
+    case "tab": HILITE=null; TAB=d.tab; lsSet("irt.tab",TAB); OPEN_TOPIC=null; if(TAB==="quiz"&&QZ&&QZ.i>=QZ.items.length) QZ=null; render(); break;
+    case "opentopic": { e.preventDefault(); HILITE=null; TAB="topics"; const t=TOPICS.find(x=>x.id===d.id); if(location.hash!=="#"+SEC[t.sec].hash){PENDING_TOPIC=d.id; location.hash="#"+SEC[t.sec].hash} else {OPEN_TOPIC=d.id; render(); toTop()} break }
+    case "closetopic": HILITE=null; OPEN_TOPIC=null; render(); break;
     case "toggledone": if(P.topicsDone[d.id]) delete P.topicsDone[d.id]; else P.topicsDone[d.id]=Date.now(); persist("progress"); render(); break;
     case "deck": startFlash(d.deck); render(); break;
     case "flip": if(FC){FC.flipped=!FC.flipped; render()} break;
